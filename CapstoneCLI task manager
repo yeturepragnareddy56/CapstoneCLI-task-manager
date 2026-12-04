@@ -1,0 +1,172 @@
+
+import argparse
+import json
+from pathlib import Path
+from datetime import date
+
+DEFAULT_FILE = Path("tasks.json")
+
+
+def load_tasks(file_path):
+    if not file_path.exists():
+        return []
+
+    try:
+        with open(file_path, "r") as file:
+            data = json.load(file)
+
+        if isinstance(data, list):
+            return data
+        return []
+
+    except (json.JSONDecodeError, OSError):
+        return []
+
+
+def save_tasks(tasks, file_path):
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with open(file_path, "w") as file:
+        json.dump(tasks, file, indent=4)
+
+
+def add_task(tasks, title, due_date=None):
+    task_id = max(
+        [task["id"] for task in tasks],
+        default=0
+    ) + 1
+
+    task = {
+        "id": task_id,
+        "title": title,
+        "status": "pending",
+        "due_date": due_date
+    }
+
+    tasks.append(task)
+    return task
+
+
+def list_tasks(tasks, status=None, due_date=None):
+    results = tasks
+
+    if status:
+        results = [
+            task for task in results
+            if task["status"] == status
+        ]
+
+    if due_date:
+        results = [
+            task for task in results
+            if task["due_date"] == due_date
+        ]
+
+    return results
+
+
+def complete_task(tasks, task_id):
+    for task in tasks:
+        if task["id"] == task_id:
+            task["status"] = "completed"
+            return True
+
+    return False
+
+
+def delete_task(tasks, task_id):
+    for task in tasks:
+        if task["id"] == task_id:
+            tasks.remove(task)
+            return True
+
+    return False
+
+
+def valid_date(value):
+    try:
+        date.fromisoformat(value)
+        return value
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            "Use YYYY-MM-DD date format"
+        )
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Python CLI Task Manager"
+    )
+
+    parser.add_argument(
+        "--file",
+        type=Path,
+        default=DEFAULT_FILE
+    )
+
+    subparsers = parser.add_subparsers(
+        dest="command",
+        required=True
+    )
+
+    add_parser = subparsers.add_parser("add")
+    add_parser.add_argument("title")
+    add_parser.add_argument("--due", type=valid_date)
+
+    list_parser = subparsers.add_parser("list")
+    list_parser.add_argument(
+        "--status",
+        choices=["pending", "completed"]
+    )
+    list_parser.add_argument("--due", type=valid_date)
+
+    complete_parser = subparsers.add_parser("complete")
+    complete_parser.add_argument("id", type=int)
+
+    delete_parser = subparsers.add_parser("delete")
+    delete_parser.add_argument("id", type=int)
+
+    args = parser.parse_args(argv)
+
+    tasks = load_tasks(args.file)
+
+    if args.command == "add":
+        task = add_task(tasks, args.title, args.due)
+        save_tasks(tasks, args.file)
+        print("Task added successfully!")
+        print(task)
+
+    elif args.command == "list":
+        results = list_tasks(
+            tasks,
+            args.status,
+            args.due
+        )
+
+        if not results:
+            print("No tasks found.")
+
+        for task in results:
+            print(
+                f"{task['id']}. {task['title']} | "
+                f"{task['status']} | "
+                f"Due: {task['due_date'] or 'No date'}"
+            )
+
+    elif args.command == "complete":
+        if complete_task(tasks, args.id):
+            save_tasks(tasks, args.file)
+            print("Task completed!")
+        else:
+            print("Task not found.")
+
+    elif args.command == "delete":
+        if delete_task(tasks, args.id):
+            save_tasks(tasks, args.file)
+            print("Task deleted!")
+        else:
+            print("Task not found.")
+
+
+if __name__ == "__main__":
+    main()
